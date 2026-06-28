@@ -234,11 +234,27 @@ export async function setUserTimezone(userId: number, tz: string): Promise<void>
   await store().set(KEY_TZ(userId), tz);
 }
 
-export function todayDateStr(): string {
-  const d = new Date();
-  return d.getUTCFullYear() + "-" +
-    String(d.getUTCMonth() + 1).padStart(2, "0") + "-" +
-    String(d.getUTCDate()).padStart(2, "0");
+export function todayDateStr(tz?: string | null): string {
+  if (!tz) {
+    const d = new Date();
+    return d.getUTCFullYear() + "-" +
+      String(d.getUTCMonth() + 1).padStart(2, "0") + "-" +
+      String(d.getUTCDate()).padStart(2, "0");
+  }
+  try {
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    return fmt.format(new Date());
+  } catch {
+    const d = new Date();
+    return d.getUTCFullYear() + "-" +
+      String(d.getUTCMonth() + 1).padStart(2, "0") + "-" +
+      String(d.getUTCDate()).padStart(2, "0");
+  }
 }
 
 export function isBlocked(answer: string, keywords: string[]): boolean {

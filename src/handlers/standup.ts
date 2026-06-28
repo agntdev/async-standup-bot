@@ -158,15 +158,38 @@ composer.callbackQuery("standup:fill", async (ctx) => {
     });
     return;
   }
-  await saveResponse(await buildResponseForUser(run.teamId, run.date, userId));
-  await ctx.editMessageText(
-    `Standup — Question 1 of ${template.questions.length}:\n\n${template.questions[0]}`,
-    { reply_markup: inlineKeyboard([[backBtn]]) },
-  );
+  const resp = await buildResponseForUser(run.teamId, run.date, userId);
+  const firstEmptyIdx = resp.answers.findIndex((a) => a === "");
   ctx.session.step = "awaiting_standup_answer";
   ctx.session.teamId = run.teamId;
   ctx.session.newQuestions = template.questions;
   ctx.session.blockerKeywords = template.blockerKeywords;
+
+  if (firstEmptyIdx < 0) {
+    ctx.session.step = undefined;
+    const summary = resp.answers
+      .map((a, i) => `${i + 1}. ${template.questions[i]}: ${a}${resp.blockers[i] ? " 🚨" : ""}`)
+      .join("\n\n");
+    await ctx.editMessageText(
+      `Your standup is complete:\n\n${summary}\n\nTap below if an answer should be marked as a blocker:`,
+      {
+        reply_markup: inlineKeyboard([
+          ...resp.answers.map((_, i) =>
+            resp.blockers[i]
+              ? [inlineButton(`✅ Q${i + 1} is a blocker`, `standup:unblock:${i}`)]
+              : [inlineButton(`🚨 Mark Q${i + 1} as blocker`, `standup:block:${i}`)],
+          ),
+          [backBtn],
+        ]),
+      },
+    );
+    return;
+  }
+
+  await ctx.editMessageText(
+    `Standup — Question ${firstEmptyIdx + 1} of ${template.questions.length}:\n\n${template.questions[firstEmptyIdx]}`,
+    { reply_markup: inlineKeyboard([[backBtn]]) },
+  );
 });
 
 composer.on("message:text").filter(
@@ -280,6 +303,44 @@ composer.callbackQuery(/^standup:unblock:(\d+)$/, async (ctx) => {
     .join("\n\n");
   await ctx.editMessageText(
     `Your standup is complete:\n\n${summary}\n\nTap below if an answer should be marked as a blocker:`,
+    {
+      reply_markup: inlineKeyboard([
+        ...resp.answers.map((_, i) =>
+          resp.blockers[i]
+            ? [inlineButton(`✅ Q${i + 1} is a blocker`, `standup:unblock:${i}`)]
+            : [inlineButton(`🚨 Mark Q${i + 1} as blocker`, `standup:block:${i}`)],
+        ),
+        [backBtn],
+      ]),
+    },
+  );
+});
+
+composer.callbackQuery("mark_blocker", async (ctx) => {
+  await ctx.answerCallbackQuery();
+  const userId = ctx.from!.id;
+  const run = await findUserActiveRun(userId);
+  if (!run) {
+    await ctx.editMessageText("No active standup to mark blockers for.", {
+      reply_markup: backRow,
+    });
+    return;
+  }
+  const template = await getTemplate(run.teamId);
+  const resp = await buildResponseForUser(run.teamId, run.date, userId);
+  const answered = resp.answers.some((a) => a !== "");
+  if (!answered) {
+    await ctx.editMessageText(
+      "Fill your standup first, then tap a question below to mark it as a blocker.",
+      { reply_markup: backRow },
+    );
+    return;
+  }
+  const summary = resp.answers
+    .map((a, i) => `${i + 1}. ${template.questions[i]}: ${a}${resp.blockers[i] ? " 🚨" : ""}`)
+    .join("\n\n");
+  await ctx.editMessageText(
+    `Your standup:\n\n${summary}\n\nTap a question to mark it as a blocker:`,
     {
       reply_markup: inlineKeyboard([
         ...resp.answers.map((_, i) =>

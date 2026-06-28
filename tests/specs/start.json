@@ -1,7 +1,86 @@
 [
   {
-    "name": "/start replies with the welcome + main menu",
+    "name": "/start begins onboarding for new users",
     "steps": [
+      {
+        "send": { "text": "/start", "userId": 100, "chatId": 100 },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "👋 Welcome! Let's set up your async standup team.\n\nSend a name for your team:" }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "onboarding skip name uses default",
+    "steps": [
+      {
+        "send": { "text": "/start", "userId": 101, "chatId": 101 },
+        "expect": [{ "method": "sendMessage" }]
+      },
+      {
+        "send": { "callback": "onboard:skip_name", "userId": 101, "chatId": 101 },
+        "expect": [
+          {
+            "method": "editMessageText",
+            "payload": { "text": "Send the channel ID where standup digests will be posted (e.g. -1001234567890):\n\nMake sure the bot is an admin in the channel." }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "onboarding skip channel goes to add member",
+    "steps": [
+      {
+        "send": { "text": "/start", "userId": 102, "chatId": 102 },
+        "expect": [{ "method": "sendMessage" }]
+      },
+      {
+        "send": { "callback": "onboard:skip_name", "userId": 102, "chatId": 102 },
+        "expect": [{ "method": "editMessageText" }]
+      },
+      {
+        "send": { "callback": "onboard:skip_channel", "userId": 102, "chatId": 102 },
+        "expect": [
+          {
+            "method": "editMessageText",
+            "payload": { "text": "Send the Telegram user ID of the first team member to add:" }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "onboarding skip member shows complete menu",
+    "steps": [
+      {
+        "send": { "text": "/start", "userId": 103, "chatId": 103 },
+        "expect": [{ "method": "sendMessage" }]
+      },
+      {
+        "send": { "callback": "onboard:skip_name", "userId": 103, "chatId": 103 },
+        "expect": [{ "method": "editMessageText" }]
+      },
+      {
+        "send": { "callback": "onboard:skip_channel", "userId": 103, "chatId": 103 },
+        "expect": [{ "method": "editMessageText" }]
+      },
+      {
+        "send": { "callback": "onboard:skip_member", "userId": 103, "chatId": 103 },
+        "expect": [{ "method": "sendMessage" }]
+      }
+    ]
+  },
+  {
+    "name": "/start shows main menu for existing team owner",
+    "steps": [
+      {
+        "send": { "callback": "team:config" },
+        "expect": [{ "method": "editMessageText" }]
+      },
       {
         "send": { "text": "/start" },
         "expect": [
