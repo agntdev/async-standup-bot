@@ -1,0 +1,33 @@
+[
+  {
+    "name": "/history shows empty state",
+    "steps": [
+      {
+        "send": { "text": "/teamconfig" },
+        "expect": [{ "method": "sendMessage" }]
+      },
+      {
+        "send": { "text": "/history" },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "No standup history yet. Standups that complete or reach cutoff appear here." }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "history button shows empty state",
+    "steps": [
+      {
+        "send": { "text": "/teamconfig" },
+        "expect": [{ "method": "sendMessage" }]
+      },
+      {
+        "send": { "callback": "history:show" },
+        "expect": [{ "method": "editMessageText" }]
+      }
+    ]
+  }
+]

@@ -1,0 +1,76 @@
+[
+  {
+    "name": "/teamconfig shows team settings",
+    "steps": [
+      {
+        "send": { "text": "/teamconfig" },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "Team: Test's Team\nChannel: Not set\nSchedule: Mon, Tue, Wed, Thu, Fri at 09:00\nCutoff: 120 min\nQuestions:\n1. What did you accomplish yesterday?\n2. What are you working on today?\n3. Any blockers or challenges?\nMembers:\n  None" }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "/addmember asks for member ID",
+    "steps": [
+      {
+        "send": { "text": "/addmember" },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "Send the Telegram user ID of the member to add.\n\nThe bot will send them a welcome message." }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "/addmember adds a member by ID",
+    "steps": [
+      {
+        "send": { "text": "/addmember" },
+        "expect": [{ "method": "sendMessage" }]
+      },
+      {
+        "send": { "text": "2" },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "Member Test's member (ID: 2) added to Test's Team." }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "/removemember shows member list",
+    "steps": [
+      {
+        "send": { "text": "/removemember" },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "Tap a member to remove them:" }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "removemember deletes a member",
+    "steps": [
+      {
+        "send": { "callback": "team:rm:2" },
+        "expect": [
+          {
+            "method": "editMessageText",
+            "payload": { "text": "Member Test's member removed.\n\nTeam: Test's Team\nChannel: Not set\nSchedule: Mon, Tue, Wed, Thu, Fri at 09:00\nCutoff: 120 min\nQuestions:\n1. What did you accomplish yesterday?\n2. What are you working on today?\n3. Any blockers or challenges?\nMembers:\n  None" }
+          }
+        ]
+      }
+    ]
+  }
+]

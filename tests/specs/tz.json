@@ -1,0 +1,43 @@
+[
+  {
+    "name": "/settz asks for timezone",
+    "steps": [
+      {
+        "send": { "text": "/settz" },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "Please send your timezone (e.g. America/New_York, Europe/London, Asia/Tokyo)." }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "settz saves timezone",
+    "steps": [
+      {
+        "send": { "text": "/settz" },
+        "expect": [{ "method": "sendMessage" }]
+      },
+      {
+        "send": { "text": "America/New_York" },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "Timezone set to America/New_York." }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "settz via button shows prompt",
+    "steps": [
+      {
+        "send": { "callback": "tz:start" },
+        "expect": [{ "method": "editMessageText" }]
+      }
+    ]
+  }
+]
