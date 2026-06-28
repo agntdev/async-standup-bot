@@ -234,19 +234,11 @@ export async function setUserTimezone(userId: number, tz: string): Promise<void>
   await store().set(KEY_TZ(userId), tz);
 }
 
-export function detectBlockers(
-  answer: string,
-  keywords: string[],
-): boolean {
-  const lower = answer.toLowerCase();
-  return keywords.some((kw) => lower.includes(kw.toLowerCase()));
-}
-
 export function todayDateStr(): string {
   const d = new Date();
-  return d.getFullYear() + "-" +
-    String(d.getMonth() + 1).padStart(2, "0") + "-" +
-    String(d.getDate()).padStart(2, "0");
+  return d.getUTCFullYear() + "-" +
+    String(d.getUTCMonth() + 1).padStart(2, "0") + "-" +
+    String(d.getUTCDate()).padStart(2, "0");
 }
 
 export function isBlocked(answer: string, keywords: string[]): boolean {
@@ -298,15 +290,22 @@ export async function computeLatestRunEpoch(
   teamId: number,
   runTime: string,
   dateStr: string,
+  timezonePolicy: "per_member" | "team_wide" = "per_member",
+  ownerId?: number,
 ): Promise<number> {
   const members = await listMembers(teamId);
   const [h, m] = runTime.split(":").map(Number);
   const dateParts = dateStr.split("-").map(Number);
+
+  const teamTz = timezonePolicy === "team_wide" && ownerId
+    ? (await getUserTimezone(ownerId)) ?? null
+    : null;
+
   let latestEpoch = 0;
 
   for (const member of members) {
     if (member.status !== "active") continue;
-    const tz = member.timezone ?? (await getUserTimezone(member.telegramId));
+    const tz = teamTz ?? member.timezone ?? (await getUserTimezone(member.telegramId));
     let epoch: number;
     if (tz) {
       try {

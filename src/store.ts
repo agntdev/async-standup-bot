@@ -77,6 +77,9 @@ export function getStore(): PersistentStore {
   if (redisUrl) {
     _store = new RedisStore(redisUrl);
   } else {
+    console.warn(
+      "[agntdev] REDIS_URL not set — using in-memory storage. Durable data WILL be lost on restart.",
+    );
     _store = new MemoryStore();
   }
   return _store;

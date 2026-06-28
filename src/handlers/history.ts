@@ -10,7 +10,9 @@ import {
   listMembers,
   listDigests,
   listResponses,
+  listHistoryEntries,
   type DigestData,
+  type HistoryEntryData,
 } from "../data.js";
 import { getStore } from "../store.js";
 
@@ -46,6 +48,8 @@ async function formatDigestEntry(digest: DigestData): Promise<string> {
   if (digest.content) return digest.content;
 
   const responses = await listResponses(digest.teamId, digest.date);
+  const members = await listMembers(digest.teamId);
+  const memberMap = new Map(members.map((m) => [m.telegramId, m.displayName]));
   let text = `📅 ${digest.date}`;
   if (digest.blockerSummary.length > 0) {
     text += `\n🚨 Blockers: ${digest.blockerSummary.length}`;
@@ -54,12 +58,13 @@ async function formatDigestEntry(digest: DigestData): Promise<string> {
     text += `\n⏳ Pending: ${digest.pendingMembers.length}`;
   }
   for (const r of responses) {
+    const name = memberMap.get(r.memberId) ?? "Member";
     if (r.skipped) {
-      text += `\n• ID ${r.memberId}: Skipped`;
+      text += `\n• ${name}: Skipped`;
     } else if (r.offStatus) {
-      text += `\n• ID ${r.memberId}: Off`;
+      text += `\n• ${name}: Off`;
     } else {
-      text += `\n• ID ${r.memberId}:`;
+      text += `\n• ${name}:`;
       for (let i = 0; i < r.answers.length; i++) {
         if (r.answers[i]) {
           text += `\n  Q${i + 1}: ${r.answers[i]}${r.blockers[i] ? " 🚨" : ""}`;
@@ -73,12 +78,71 @@ async function formatDigestEntry(digest: DigestData): Promise<string> {
 async function getAllDigests(userId: number): Promise<DigestData[]> {
   const teamIds = await findUserTeams(userId);
   const allDigests: DigestData[] = [];
+  const seen = new Set<string>();
   for (const tid of teamIds) {
     const digests = await listDigests(tid);
-    allDigests.push(...digests);
+    for (const d of digests) {
+      const key = `${tid}:${d.date}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        allDigests.push(d);
+      }
+    }
+    const history = await listHistoryEntries(tid);
+    const members = await listMembers(tid);
+    const memberMap = new Map(members.map((m) => [m.telegramId, m.displayName]));
+    for (const h of history) {
+      const key = `${tid}:${h.date}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        allDigests.push(historyEntryToDigest(h, memberMap));
+      }
+    }
   }
   allDigests.sort((a, b) => b.date.localeCompare(a.date));
   return allDigests;
+}
+
+function historyEntryToDigest(h: HistoryEntryData, memberMap: Map<number, string>): DigestData {
+  const blockerLines: string[] = [];
+  const pendingNames: string[] = [];
+  let content = `📋 Standup — ${h.date}\n\n`;
+  for (const r of h.responses) {
+    const name = memberMap.get(r.memberId) ?? "Member";
+    if (r.skipped) {
+      content += `⏭️ ${name}: Skipped\n`;
+    } else if (r.offStatus) {
+      content += `🔕 ${name}: Unavailable\n`;
+    } else if (r.answers.every((a) => a === "")) {
+      pendingNames.push(name);
+    } else {
+      content += `👤 ${name}:\n`;
+      for (let i = 0; i < r.answers.length; i++) {
+        const a = r.answers[i];
+        if (!a) continue;
+        const isBlocker = r.blockers[i];
+        content += `  Q${i + 1}: ${a}${isBlocker ? " 🚨 BLOCKER" : ""}\n`;
+        if (isBlocker) blockerLines.push(`${name}: "${a}"`);
+      }
+    }
+  }
+  if (pendingNames.length > 0) {
+    content += `\n⏳ No response: ${pendingNames.length} member(s)\n`;
+  }
+  if (blockerLines.length > 0) {
+    content += `\n🚨 Blockers flagged:\n`;
+    for (const bl of blockerLines) {
+      content += `  • ${bl}\n`;
+    }
+  }
+  return {
+    teamId: h.teamId,
+    date: h.date,
+    content,
+    postedTime: null,
+    pendingMembers: [],
+    blockerSummary: blockerLines,
+  };
 }
 
 function filterByDateRange(digests: DigestData[], startDate: string, endDate: string): DigestData[] {

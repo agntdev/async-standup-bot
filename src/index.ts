@@ -8,6 +8,10 @@ async function main() {
     console.error("BOT_TOKEN is required");
     process.exit(1);
   }
+  if (!process.env.REDIS_URL) {
+    console.error("REDIS_URL is required — durable data needs persistent (Redis-backed) storage.");
+    process.exit(1);
+  }
   const bot = await buildBot(token);
   await setDefaultCommands(bot);
   startScheduler(bot);
