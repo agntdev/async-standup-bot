@@ -30,6 +30,7 @@ export interface StandupRunData {
   runTime: string;
   cutoffTime: number;
   nudgedMembers: number[];
+  promptedMembers: number[];
   digestPostId: number | null;
   status: "active" | "completed" | "cutoff";
 }
@@ -71,10 +72,12 @@ const KEY_DIGEST = (teamId: number, date: string) => `digest:${teamId}:${date}`;
 const KEY_DIGEST_PREFIX = (teamId: number) => `digest:${teamId}:`;
 const KEY_TZ = (userId: number) => `tz:${userId}`;
 
-const store = getStore();
+function store() {
+  return getStore();
+}
 
 async function readJson<T>(key: string): Promise<T | null> {
-  const raw = await store.get(key);
+  const raw = await store().get(key);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as T;
@@ -84,7 +87,7 @@ async function readJson<T>(key: string): Promise<T | null> {
 }
 
 async function writeJson(key: string, value: unknown): Promise<void> {
-  await store.set(key, JSON.stringify(value));
+  await store().set(key, JSON.stringify(value));
 }
 
 export async function getTeam(id: number): Promise<TeamData | null> {
@@ -104,11 +107,11 @@ export async function saveMember(teamId: number, member: MemberData): Promise<vo
 }
 
 export async function deleteMember(teamId: number, userId: number): Promise<void> {
-  await store.del(KEY_MEMBER(teamId, userId));
+  await store().del(KEY_MEMBER(teamId, userId));
 }
 
 export async function listMembers(teamId: number): Promise<MemberData[]> {
-  const keys = await store.keys(KEY_MEMBER_PREFIX(teamId) + "*");
+  const keys = await store().keys(KEY_MEMBER_PREFIX(teamId) + "*");
   const members: MemberData[] = [];
   for (const key of keys) {
     const m = await readJson<MemberData>(key);
@@ -138,7 +141,7 @@ export async function saveRun(run: StandupRunData): Promise<void> {
 }
 
 export async function listRuns(teamId: number): Promise<StandupRunData[]> {
-  const keys = await store.keys(KEY_RUN_PREFIX(teamId) + "*");
+  const keys = await store().keys(KEY_RUN_PREFIX(teamId) + "*");
   const runs: StandupRunData[] = [];
   for (const key of keys) {
     const r = await readJson<StandupRunData>(key);
@@ -162,7 +165,7 @@ export async function saveResponse(resp: StandupResponseData): Promise<void> {
 }
 
 export async function listResponses(teamId: number, date: string): Promise<StandupResponseData[]> {
-  const keys = await store.keys(KEY_RESPONSE_PREFIX(teamId, date) + "*");
+  const keys = await store().keys(KEY_RESPONSE_PREFIX(teamId, date) + "*");
   const responses: StandupResponseData[] = [];
   for (const key of keys) {
     const r = await readJson<StandupResponseData>(key);
@@ -180,7 +183,7 @@ export async function saveDigest(digest: DigestData): Promise<void> {
 }
 
 export async function listDigests(teamId: number): Promise<DigestData[]> {
-  const keys = await store.keys(KEY_DIGEST_PREFIX(teamId) + "*");
+  const keys = await store().keys(KEY_DIGEST_PREFIX(teamId) + "*");
   const digests: DigestData[] = [];
   for (const key of keys) {
     const d = await readJson<DigestData>(key);
@@ -191,12 +194,12 @@ export async function listDigests(teamId: number): Promise<DigestData[]> {
 }
 
 export async function getUserTimezone(userId: number): Promise<string | null> {
-  const raw = await store.get(KEY_TZ(userId));
+  const raw = await store().get(KEY_TZ(userId));
   return raw ?? null;
 }
 
 export async function setUserTimezone(userId: number, tz: string): Promise<void> {
-  await store.set(KEY_TZ(userId), tz);
+  await store().set(KEY_TZ(userId), tz);
 }
 
 export function detectBlockers(
@@ -217,4 +220,113 @@ export function todayDateStr(): string {
 export function isBlocked(answer: string, keywords: string[]): boolean {
   const lower = answer.toLowerCase();
   return keywords.some((kw) => lower.includes(kw.toLowerCase()));
+}
+
+export function dateStrOlderThan(days: number, dateStr: string): boolean {
+  const parts = dateStr.split("-").map(Number);
+  if (parts.length !== 3) return false;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - days);
+  cutoff.setHours(0, 0, 0, 0);
+  return d < cutoff;
+}
+
+export function computeLocalTime(
+  tz: string | null,
+  now: Date,
+): { day: number; hour: number; minute: number } {
+  if (!tz) {
+    return { day: now.getUTCDay(), hour: now.getUTCHours(), minute: now.getUTCMinutes() };
+  }
+  try {
+    const fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      weekday: "short",
+      hour: "numeric",
+      minute: "numeric",
+      hourCycle: "h23",
+    });
+    const parts = fmt.formatToParts(now);
+    const partMap: Record<string, string> = {};
+    for (const p of parts) {
+      if (p.type !== "literal") partMap[p.type] = p.value;
+    }
+    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const day = dayNames.indexOf(partMap["weekday"] ?? "");
+    const hour = Number(partMap["hour"]) || 0;
+    const minute = Number(partMap["minute"]) || 0;
+    return { day: day >= 0 ? day : now.getUTCDay(), hour, minute };
+  } catch {
+    return { day: now.getUTCDay(), hour: now.getUTCHours(), minute: now.getUTCMinutes() };
+  }
+}
+
+export async function computeLatestRunEpoch(
+  teamId: number,
+  runTime: string,
+  dateStr: string,
+): Promise<number> {
+  const members = await listMembers(teamId);
+  const [h, m] = runTime.split(":").map(Number);
+  const dateParts = dateStr.split("-").map(Number);
+  let latestEpoch = 0;
+
+  for (const member of members) {
+    if (member.status !== "active") continue;
+    const tz = member.timezone ?? (await getUserTimezone(member.telegramId));
+    let epoch: number;
+    if (tz) {
+      try {
+        const local = new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2], h, m, 0));
+        const inv = new Intl.DateTimeFormat("en-US", {
+          timeZone: tz,
+          year: "numeric",
+          month: "numeric",
+          day: "numeric",
+          hour: "numeric",
+          minute: "numeric",
+          hourCycle: "h23",
+          timeZoneName: "shortOffset",
+        });
+        const parts = inv.formatToParts(local);
+        const pmap: Record<string, string> = {};
+        for (const p of parts) {
+          if (p.type !== "literal") pmap[p.type] = p.value;
+        }
+        const offsetStr = pmap["timeZoneName"] ?? "GMT";
+        const offsetMinutes = parseGMTOffset(offsetStr);
+        epoch = Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2], h, m, 0) - offsetMinutes * 60000;
+        epoch = Math.floor(epoch / 1000);
+      } catch {
+        epoch = Math.floor(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2], h, m, 0) / 1000);
+      }
+    } else {
+      epoch = Math.floor(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2], h, m, 0) / 1000);
+    }
+    if (epoch > latestEpoch) latestEpoch = epoch;
+  }
+  return latestEpoch;
+}
+
+function parseGMTOffset(offsetStr: string): number {
+  const match = offsetStr.match(/GMT([+\-]\d{1,2}):?(\d{2})?/);
+  if (!match) return 0;
+  const hours = Number(match[1]) || 0;
+  const minutes = Number(match[2]) || 0;
+  return hours * 60 + Math.sign(hours) * minutes;
+}
+
+export async function cleanupOldData(retentionDays: number): Promise<number> {
+  let deleted = 0;
+  const allKeys = await store().keys("*");
+  const datePattern = /^(?:run|resp|digest):\d+:(\d{4}-\d{2}-\d{2})/;
+  for (const key of allKeys) {
+    const match = key.match(datePattern);
+    if (match && dateStrOlderThan(retentionDays, match[1])) {
+      await store().del(key);
+      deleted++;
+    }
+  }
+  return deleted;
 }

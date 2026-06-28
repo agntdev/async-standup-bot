@@ -39,5 +39,23 @@
         "expect": [{ "method": "editMessageText" }]
       }
     ]
+  },
+  {
+    "name": "settz rejects invalid timezone",
+    "steps": [
+      {
+        "send": { "text": "/settz" },
+        "expect": [{ "method": "sendMessage" }]
+      },
+      {
+        "send": { "text": "Invalid/Timezone" },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "\"Invalid/Timezone\" is not a recognized IANA timezone. Try e.g. America/New_York, Europe/London, Asia/Tokyo." }
+          }
+        ]
+      }
+    ]
   }
 ]

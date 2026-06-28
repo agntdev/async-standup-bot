@@ -10,7 +10,6 @@ import {
   listMembers,
   listDigests,
   listResponses,
-  getDigest,
   type DigestData,
 } from "../data.js";
 import { getStore } from "../store.js";
@@ -71,127 +70,161 @@ async function formatDigestEntry(digest: DigestData): Promise<string> {
   return text;
 }
 
-composer.command("history", async (ctx) => {
-  const userId = ctx.from!.id;
+async function getAllDigests(userId: number): Promise<DigestData[]> {
   const teamIds = await findUserTeams(userId);
-  if (teamIds.length === 0) {
-    await ctx.reply("You're not a member of any team yet.", {
-      reply_markup: backRow,
-    });
-    return;
-  }
-
   const allDigests: DigestData[] = [];
   for (const tid of teamIds) {
     const digests = await listDigests(tid);
     allDigests.push(...digests);
   }
   allDigests.sort((a, b) => b.date.localeCompare(a.date));
+  return allDigests;
+}
 
-  const recent = allDigests.slice(0, 5);
+function filterByDateRange(digests: DigestData[], startDate: string, endDate: string): DigestData[] {
+  return digests.filter((d) => d.date >= startDate && d.date <= endDate);
+}
+
+const historyMenu = inlineKeyboard([
+  [inlineButton("🚨 Blockers Only", "history:blockers")],
+  [inlineButton("📅 Date Range", "history:daterange")],
+  [backBtn],
+]);
+
+const blockersMenu = inlineKeyboard([
+  [inlineButton("📋 All History", "history:show")],
+  [inlineButton("📅 Date Range", "history:daterange")],
+  [backBtn],
+]);
+
+async function displayHistory(ctx: Ctx, digests: DigestData[], filterDesc: string): Promise<void> {
+  const recent = digests.slice(0, 5);
   if (recent.length === 0) {
+    const msg = filterDesc
+      ? `No standup history found for ${filterDesc}.`
+      : "No standup history yet. Standups that complete or reach cutoff appear here.";
+    if (ctx.callbackQuery) {
+      await ctx.editMessageText(msg, {
+        reply_markup: backRow,
+      });
+    } else {
+      await ctx.reply(msg, {
+        reply_markup: backRow,
+      });
+    }
+    return;
+  }
+  const lines: string[] = [];
+  for (const d of recent) {
+    const entry = await formatDigestEntry(d);
+    lines.push(entry);
+  }
+  const text = filterDesc
+    ? `📜 History (${filterDesc})\n\n${lines.join("\n\n---\n\n")}`
+    : lines.join("\n\n---\n\n");
+  if (ctx.callbackQuery) {
+    await ctx.editMessageText(text, { reply_markup: historyMenu });
+  } else {
+    await ctx.reply(text, { reply_markup: historyMenu });
+  }
+}
+
+composer.command("history", async (ctx) => {
+  const userId = ctx.from!.id;
+  const allDigests = await getAllDigests(userId);
+  if (allDigests.length === 0) {
     await ctx.reply("No standup history yet. Standups that complete or reach cutoff appear here.", {
       reply_markup: backRow,
     });
     return;
   }
-
-  const lines: string[] = [];
-  for (const d of recent) {
-    const entry = await formatDigestEntry(d);
-    lines.push(entry);
-  }
-
-  await ctx.reply(lines.join("\n\n---\n\n"), {
-    reply_markup: inlineKeyboard([
-      [inlineButton("🚨 Blockers Only", "history:blockers")],
-      [backBtn],
-    ]),
-  });
+  await displayHistory(ctx, allDigests, "");
 });
 
 composer.callbackQuery("history:show", async (ctx) => {
   await ctx.answerCallbackQuery();
   const userId = ctx.from!.id;
-  const teamIds = await findUserTeams(userId);
-  if (teamIds.length === 0) {
-    await ctx.editMessageText("You're not a member of any team yet.", {
-      reply_markup: backRow,
-    });
-    return;
-  }
-
-  const allDigests: DigestData[] = [];
-  for (const tid of teamIds) {
-    const digests = await listDigests(tid);
-    allDigests.push(...digests);
-  }
-  allDigests.sort((a, b) => b.date.localeCompare(a.date));
-
-  const recent = allDigests.slice(0, 5);
-  if (recent.length === 0) {
+  const allDigests = await getAllDigests(userId);
+  if (allDigests.length === 0) {
     await ctx.editMessageText("No standup history yet. Standups that complete or reach cutoff appear here.", {
       reply_markup: backRow,
     });
     return;
   }
-
-  const lines: string[] = [];
-  for (const d of recent) {
-    const entry = await formatDigestEntry(d);
-    lines.push(entry);
-  }
-
-  await ctx.editMessageText(lines.join("\n\n---\n\n"), {
-    reply_markup: inlineKeyboard([
-      [inlineButton("🚨 Blockers Only", "history:blockers")],
-      [backBtn],
-    ]),
-  });
+  await displayHistory(ctx, allDigests, "");
 });
 
 composer.callbackQuery("history:blockers", async (ctx) => {
   await ctx.answerCallbackQuery();
   const userId = ctx.from!.id;
-  const teamIds = await findUserTeams(userId);
-  if (teamIds.length === 0) {
-    await ctx.editMessageText("You're not a member of any team yet.", {
-      reply_markup: backRow,
-    });
-    return;
-  }
-
-  const allDigests: DigestData[] = [];
-  for (const tid of teamIds) {
-    const digests = await listDigests(tid);
-    allDigests.push(...digests);
-  }
-  allDigests.sort((a, b) => b.date.localeCompare(a.date));
-
-  const blockers = allDigests.filter((d) => d.blockerSummary.length > 0).slice(0, 5);
+  const allDigests = await getAllDigests(userId);
+  const blockers = allDigests.filter((d) => d.blockerSummary.length > 0);
 
   if (blockers.length === 0) {
     await ctx.editMessageText("No blocker reports in recent history.", {
-      reply_markup: inlineKeyboard([
-        [inlineButton("📋 All History", "history:show")],
-        [backBtn],
-      ]),
+      reply_markup: blockersMenu,
     });
     return;
   }
-
-  const lines: string[] = [];
-  for (const d of blockers) {
-    const entry = await formatDigestEntry(d);
-    lines.push(entry);
-  }
-
-  await ctx.editMessageText(lines.join("\n\n---\n\n"), {
-    reply_markup: inlineKeyboard([
-      [inlineButton("📋 All History", "history:show")],
-      [backBtn],
-    ]),
-  });
+  await displayHistory(ctx, blockers, "blockers only");
 });
+
+composer.callbackQuery("history:daterange", async (ctx) => {
+  await ctx.answerCallbackQuery();
+  ctx.session.step = "awaiting_date_start";
+  await ctx.editMessageText(
+    "Send the start date in YYYY-MM-DD format (e.g. 2024-01-01):",
+    { reply_markup: backRow },
+  );
+});
+
+composer.on("message:text").filter(
+  (ctx) => ctx.session.step === "awaiting_date_start",
+  async (ctx) => {
+    const raw = ctx.message.text.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      await ctx.reply("Please send a valid date in YYYY-MM-DD format (e.g. 2024-01-01).");
+      return;
+    }
+    ctx.session.historyDateStart = raw;
+    ctx.session.step = "awaiting_date_end";
+    await ctx.reply("Send the end date in YYYY-MM-DD format (e.g. 2024-12-31):", {
+      reply_markup: backRow,
+    });
+  },
+);
+
+composer.on("message:text").filter(
+  (ctx) => ctx.session.step === "awaiting_date_end",
+  async (ctx) => {
+    const raw = ctx.message.text.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      await ctx.reply("Please send a valid date in YYYY-MM-DD format (e.g. 2024-12-31).");
+      return;
+    }
+    const startDate = ctx.session.historyDateStart!;
+    const endDate = raw;
+    if (endDate < startDate) {
+      await ctx.reply("End date must be after start date. Please try again:", {
+        reply_markup: backRow,
+      });
+      return;
+    }
+    ctx.session.step = undefined;
+    ctx.session.historyDateStart = undefined;
+
+    const userId = ctx.from!.id;
+    const allDigests = await getAllDigests(userId);
+    const filtered = filterByDateRange(allDigests, startDate, endDate);
+
+    if (filtered.length === 0) {
+      await ctx.reply(`No standup history found between ${startDate} and ${endDate}.`, {
+        reply_markup: backRow,
+      });
+      return;
+    }
+    await displayHistory(ctx, filtered, `${startDate} to ${endDate}`);
+  },
+);
 
 export default composer;
