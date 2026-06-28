@@ -26,5 +26,19 @@
         ]
       }
     ]
+  },
+  {
+    "name": "mark_blocker without active run shows error",
+    "steps": [
+      {
+        "send": { "callback": "mark_blocker" },
+        "expect": [
+          {
+            "method": "editMessageText",
+            "payload": { "text": "No active standup to mark blockers for." }
+          }
+        ]
+      }
+    ]
   }
 ]
