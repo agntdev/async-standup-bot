@@ -17,9 +17,11 @@ import {
   computeLocalTime,
   computeLatestRunEpoch,
   cleanupOldData,
+  saveHistoryEntry,
   type TeamData,
   type StandupRunData,
   type DigestData,
+  type HistoryEntryData,
 } from "./data.js";
 import { getStore } from "./store.js";
 
@@ -30,8 +32,9 @@ async function sendPromptToMember(
   team: TeamData,
   member: { telegramId: number; timezone: string | null },
   template: { questions: string[] },
+  precomputedTz?: string | null,
 ): Promise<boolean> {
-  const tz = member.timezone ?? (await getUserTimezone(member.telegramId));
+  const tz = precomputedTz !== undefined ? precomputedTz : (member.timezone ?? (await getUserTimezone(member.telegramId)));
   const tzLabel = tz ? ` (${tz})` : "";
   const qs = template.questions.map((q, i) => `${i + 1}. ${q}`).join("\n");
   try {
@@ -51,7 +54,13 @@ async function startStandupRun(bot: Bot<Ctx>, team: TeamData): Promise<StandupRu
   if (existing) return existing;
 
   const runTime = team.runTime;
-  const latestEpoch = await computeLatestRunEpoch(team.id, runTime, date);
+  const latestEpoch = await computeLatestRunEpoch(
+    team.id,
+    runTime,
+    date,
+    team.timezonePolicy,
+    team.ownerId,
+  );
   const cutoffTime = latestEpoch > 0
     ? latestEpoch + team.cutoffWindowMinutes * 60
     : Math.floor(Date.now() / 1000) + team.cutoffWindowMinutes * 60;
@@ -93,9 +102,12 @@ async function processActiveRuns(bot: Bot<Ctx>): Promise<void> {
 
     const now = new Date();
     let anyMemberDue = false;
+    const teamWideTz = team.timezonePolicy === "team_wide"
+      ? (await getUserTimezone(team.ownerId)) ?? null
+      : null;
 
     for (const member of activeMembers) {
-      const tz = member.timezone ?? (await getUserTimezone(member.telegramId));
+      const tz = teamWideTz ?? member.timezone ?? (await getUserTimezone(member.telegramId));
       const { day, hour, minute } = computeLocalTime(tz, now);
 
       if (!team.scheduleDays.includes(day)) continue;
@@ -114,7 +126,7 @@ async function processActiveRuns(bot: Bot<Ctx>): Promise<void> {
 
       if (!run.promptedMembers.includes(member.telegramId)) {
         const template = await getTemplate(team.id);
-        const sent = await sendPromptToMember(bot, team, member, template);
+        const sent = await sendPromptToMember(bot, team, member, template, tz);
         run.promptedMembers.push(member.telegramId);
         if (sent) await saveRun(run);
       }
@@ -253,6 +265,17 @@ async function finalizeDigest(bot: Bot<Ctx>, team: TeamData, run: StandupRunData
   }
 
   await saveDigest(digest);
+
+  const historyEntry: HistoryEntryData = {
+    digestId: `${team.id}-${run.date}`,
+    teamId: team.id,
+    date: run.date,
+    status: run.status,
+    runTime: run.runTime,
+    cutoffTime: run.cutoffTime,
+    responses,
+  };
+  await saveHistoryEntry(historyEntry);
 }
 
 let lastCleanupDay = 0;
