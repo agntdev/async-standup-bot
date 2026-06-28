@@ -11,9 +11,7 @@ import {
   getResponse,
   saveResponse,
   getTemplate,
-  getUserTimezone,
   isBlocked,
-  todayDateStr,
   type StandupResponseData,
 } from "../data.js";
 import { getStore } from "../store.js";
@@ -63,11 +61,6 @@ async function buildResponseForUser(
   };
   await saveResponse(resp);
   return resp;
-}
-
-function blockerKeywordsFromTemplate(questions: string[], answer: string): boolean {
-  const kw = ["blocked", "blocker", "stuck", "waiting", "can't", "cannot"];
-  return isBlocked(answer, kw);
 }
 
 composer.command("skip", async (ctx) => {
@@ -169,6 +162,7 @@ composer.callbackQuery("standup:fill", async (ctx) => {
   ctx.session.step = "awaiting_standup_answer";
   ctx.session.teamId = run.teamId;
   ctx.session.newQuestions = template.questions;
+  ctx.session.blockerKeywords = template.blockerKeywords;
 });
 
 composer.on("message:text").filter(
@@ -197,7 +191,8 @@ composer.on("message:text").filter(
     }
 
     answers[answeredIdx] = ctx.message.text.trim();
-    const isBlocker = blockerKeywordsFromTemplate(questions, answers[answeredIdx]);
+    const bKeywords = ctx.session.blockerKeywords ?? [];
+    const isBlocker = isBlocked(answers[answeredIdx], bKeywords);
     if (isBlocker) blockers[answeredIdx] = true;
 
     const nextIdx = answers.findIndex((a) => a === "");

@@ -13,6 +13,9 @@ import {
   getUserTimezone,
   isBlocked,
   todayDateStr,
+  computeLocalTime,
+  computeLatestRunEpoch,
+  cleanupOldData,
   type TeamData,
   type StandupRunData,
   type DigestData,
@@ -21,29 +24,36 @@ import { getStore } from "./store.js";
 
 let intervalId: ReturnType<typeof setInterval> | null = null;
 
-function getRunDateStr(team: TeamData): string {
-  const now = new Date();
-  const day = now.getUTCDay();
-
-  if (team.scheduleDays.includes(day)) {
-    const [h, m] = team.runTime.split(":").map(Number);
-    const nowMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
-    const runMinutes = h * 60 + m;
-    if (nowMinutes >= runMinutes) {
-      return todayDateStr();
-    }
+async function sendPromptToMember(
+  bot: Bot<Ctx>,
+  team: TeamData,
+  member: { telegramId: number; timezone: string | null },
+  template: { questions: string[] },
+): Promise<boolean> {
+  const tz = member.timezone ?? (await getUserTimezone(member.telegramId));
+  const tzLabel = tz ? ` (${tz})` : "";
+  const qs = template.questions.map((q, i) => `${i + 1}. ${q}`).join("\n");
+  try {
+    await bot.api.sendMessage(
+      member.telegramId,
+      `📋 Daily standup for ${team.name}${tzLabel}\n\n${qs}\n\nReply to each question in order. Use /skip or /off if you can't participate today.`,
+    );
+    return true;
+  } catch {
+    return false;
   }
-
-  return todayDateStr();
 }
 
 async function startStandupRun(bot: Bot<Ctx>, team: TeamData): Promise<StandupRunData | null> {
-  const date = getRunDateStr(team);
+  const date = todayDateStr();
   const existing = await getRun(team.id, date);
   if (existing) return existing;
 
   const runTime = team.runTime;
-  const cutoffTime = Math.floor(Date.now() / 1000) + team.cutoffWindowMinutes * 60;
+  const latestEpoch = await computeLatestRunEpoch(team.id, runTime, date);
+  const cutoffTime = latestEpoch > 0
+    ? latestEpoch + team.cutoffWindowMinutes * 60
+    : Math.floor(Date.now() / 1000) + team.cutoffWindowMinutes * 60;
 
   const run: StandupRunData = {
     teamId: team.id,
@@ -51,29 +61,11 @@ async function startStandupRun(bot: Bot<Ctx>, team: TeamData): Promise<StandupRu
     runTime,
     cutoffTime,
     nudgedMembers: [],
+    promptedMembers: [],
     digestPostId: null,
     status: "active",
   };
   await saveRun(run);
-
-  const members = await listMembers(team.id);
-  const template = await getTemplate(team.id);
-
-  for (const member of members) {
-    if (member.status !== "active") continue;
-    const tz = member.timezone ?? (await getUserTimezone(member.telegramId));
-    const tzLabel = tz ? ` (${tz})` : "";
-    const qs = template.questions.map((q, i) => `${i + 1}. ${q}`).join("\n");
-    try {
-      await bot.api.sendMessage(
-        member.telegramId,
-        `📋 Daily standup for ${team.name}${tzLabel}\n\n${qs}\n\nReply to each question in order. Use /skip or /off if you can't participate today.`,
-      );
-    } catch {
-      // member may have blocked the bot
-    }
-  }
-
   return run;
 }
 
@@ -89,69 +81,57 @@ async function processActiveRuns(bot: Bot<Ctx>): Promise<void> {
     const team = await getTeam(teamId);
     if (!team || team.scheduleDays.length === 0) continue;
 
-    const ownerTz = await getUserTimezone(team.ownerId);
-    const now = new Date();
-    let localDay: number;
-    let localHour: number;
-    let localMin: number;
-
-    if (ownerTz) {
-      try {
-        const fmt = new Intl.DateTimeFormat("en-US", {
-          timeZone: ownerTz,
-          weekday: "short",
-          hour: "numeric",
-          minute: "numeric",
-          hourCycle: "h23",
-        });
-        const parts = fmt.formatToParts(now);
-        const partMap: Record<string, string> = {};
-        for (const p of parts) {
-          if (p.type !== "literal") partMap[p.type] = p.value;
-        }
-        const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-        localDay = dayNames.indexOf(partMap["weekday"] ?? "");
-        localHour = Number(partMap["hour"]) || 0;
-        localMin = Number(partMap["minute"]) || 0;
-      } catch {
-        localDay = now.getUTCDay();
-        localHour = now.getUTCHours();
-        localMin = now.getUTCMinutes();
-      }
-    } else {
-      localDay = now.getUTCDay();
-      localHour = now.getUTCHours();
-      localMin = now.getUTCMinutes();
-    }
-
-    if (localDay < 0 || !team.scheduleDays.includes(localDay)) continue;
-
+    const date = todayDateStr();
     const [h, m] = team.runTime.split(":").map(Number);
-    const nowTotal = localHour * 60 + localMin;
     const runTotal = h * 60 + m;
 
-    if (nowTotal < runTotal) continue;
-
-    const date = todayDateStr();
     let run = await getRun(team.id, date);
 
-    if (!run) {
-      const created = await startStandupRun(bot, team);
-      if (!created) continue;
-      run = created;
+    const members = await listMembers(team.id);
+    const activeMembers = members.filter((m) => m.status === "active");
+
+    const now = new Date();
+    let anyMemberDue = false;
+
+    for (const member of activeMembers) {
+      const tz = member.timezone ?? (await getUserTimezone(member.telegramId));
+      const { day, hour, minute } = computeLocalTime(tz, now);
+
+      if (!team.scheduleDays.includes(day)) continue;
+
+      const localTotal = hour * 60 + minute;
+      if (localTotal < runTotal) continue;
+
+      anyMemberDue = true;
+
+      if (!run) {
+        run = await startStandupRun(bot, team);
+        if (!run) continue;
+      }
+
+      if (run.status !== "active") continue;
+
+      if (!run.promptedMembers.includes(member.telegramId)) {
+        const template = await getTemplate(team.id);
+        const sent = await sendPromptToMember(bot, team, member, template);
+        run.promptedMembers.push(member.telegramId);
+        if (sent) await saveRun(run);
+      }
     }
+
+    if (!run || !anyMemberDue || run.promptedMembers.length === 0) continue;
 
     if (run.status !== "active") continue;
 
     const nowUnix = Math.floor(Date.now() / 1000);
 
     if (nowUnix >= run.cutoffTime) {
+      run.status = "cutoff";
+      await saveRun(run);
       await finalizeDigest(bot, team, run);
       continue;
     }
 
-    const members = await listMembers(team.id);
-    const activeMembers = members.filter((m) => m.status === "active");
     const allResponded = await checkAllResponded(team.id, date, activeMembers);
 
     if (allResponded) {
@@ -193,8 +173,10 @@ async function checkAllResponded(teamId: number, date: string, members: { telegr
 }
 
 async function finalizeDigest(bot: Bot<Ctx>, team: TeamData, run: StandupRunData): Promise<void> {
-  run.status = "completed";
-  await saveRun(run);
+  if (run.status === "active") {
+    run.status = "completed";
+    await saveRun(run);
+  }
 
   const existingDigest = await getDigest(team.id, run.date);
   if (existingDigest && existingDigest.postedTime) return;
@@ -271,8 +253,23 @@ async function finalizeDigest(bot: Bot<Ctx>, team: TeamData, run: StandupRunData
   await saveDigest(digest);
 }
 
+let lastCleanupDay = 0;
+
+async function runCleanup(): Promise<void> {
+  const now = new Date();
+  const today = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+  if (today === lastCleanupDay) return;
+  lastCleanupDay = today;
+  try {
+    await cleanupOldData(90);
+  } catch {
+    // cleanup should never kill the interval
+  }
+}
+
 async function tick(bot: Bot<Ctx>): Promise<void> {
   try {
+    await runCleanup();
     await processActiveRuns(bot);
   } catch {
     // scheduler errors should never kill the interval

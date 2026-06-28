@@ -10,9 +10,11 @@ export interface Session {
   teamId?: number;
   configField?: string;
   newQuestions?: string[];
+  blockerKeywords?: string[];
   blockerAnswerIdx?: number;
   blockerTeamId?: number;
   blockerDate?: string;
+  historyDateStart?: string;
 }
 
 export type Ctx = BotContext<Session>;

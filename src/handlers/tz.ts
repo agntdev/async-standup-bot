@@ -1,7 +1,7 @@
 import { Composer } from "grammy";
 import type { Ctx } from "../bot.js";
 import { registerMainMenuItem, inlineButton, inlineKeyboard } from "../toolkit/index.js";
-import { setUserTimezone, getUserTimezone } from "../data.js";
+import { setUserTimezone } from "../data.js";
 
 registerMainMenuItem({ label: "🕐 Set Timezone", data: "tz:start", order: 10 });
 
@@ -28,7 +28,15 @@ composer.callbackQuery("tz:start", async (ctx) => {
 composer.on("message:text").filter((ctx) => ctx.session.step === "awaiting_tz", async (ctx) => {
   const raw = ctx.message.text.trim();
   if (!raw) {
-    await ctx.reply("Please send a valid timezone (e.g. America/New_York).");
+    await ctx.reply("Please send a valid IANA timezone (e.g. America/New_York).");
+    return;
+  }
+  const validZones = new Set(Intl.supportedValuesOf("timeZone"));
+  if (!validZones.has(raw)) {
+    await ctx.reply(
+      `"${raw}" is not a recognized IANA timezone. Try e.g. America/New_York, Europe/London, Asia/Tokyo.`,
+      { reply_markup: backRow },
+    );
     return;
   }
   const userId = ctx.from!.id;

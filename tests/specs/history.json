@@ -29,5 +29,71 @@
         "expect": [{ "method": "editMessageText" }]
       }
     ]
+  },
+  {
+    "name": "date range button asks for start date",
+    "steps": [
+      {
+        "send": { "text": "/teamconfig" },
+        "expect": [{ "method": "sendMessage" }]
+      },
+      {
+        "send": { "callback": "history:daterange" },
+        "expect": [
+          {
+            "method": "editMessageText",
+            "payload": { "text": "Send the start date in YYYY-MM-DD format (e.g. 2024-01-01):" }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "valid start date asks for end date",
+    "steps": [
+      {
+        "send": { "text": "/teamconfig" },
+        "expect": [{ "method": "sendMessage" }]
+      },
+      {
+        "send": { "callback": "history:daterange" },
+        "expect": [{ "method": "editMessageText" }]
+      },
+      {
+        "send": { "text": "2024-01-01" },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "Send the end date in YYYY-MM-DD format (e.g. 2024-12-31):" }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "date range returns no results for empty range",
+    "steps": [
+      {
+        "send": { "text": "/teamconfig" },
+        "expect": [{ "method": "sendMessage" }]
+      },
+      {
+        "send": { "callback": "history:daterange" },
+        "expect": [{ "method": "editMessageText" }]
+      },
+      {
+        "send": { "text": "2024-01-01" },
+        "expect": [{ "method": "sendMessage" }]
+      },
+      {
+        "send": { "text": "2024-01-07" },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "No standup history found between 2024-01-01 and 2024-01-07." }
+          }
+        ]
+      }
+    ]
   }
 ]
