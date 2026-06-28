@@ -8,6 +8,7 @@ export interface TeamData {
   scheduleDays: number[];
   runTime: string;
   cutoffWindowMinutes: number;
+  timezonePolicy: "per_member" | "team_wide";
 }
 
 export interface MemberData {
@@ -55,6 +56,16 @@ export interface DigestData {
   blockerSummary: string[];
 }
 
+export interface HistoryEntryData {
+  digestId: string;
+  teamId: number;
+  date: string;
+  status: string;
+  runTime: string;
+  cutoffTime: number;
+  responses: StandupResponseData[];
+}
+
 const DEFAULT_TEMPLATE: Omit<StandupTemplateData, "teamId"> = {
   questions: ["What did you accomplish yesterday?", "What are you working on today?", "Any blockers or challenges?"],
   blockerKeywords: ["blocked", "blocker", "stuck", "waiting", "can't", "cannot"],
@@ -70,6 +81,8 @@ const KEY_RESPONSE = (teamId: number, date: string, userId: number) => `resp:${t
 const KEY_RESPONSE_PREFIX = (teamId: number, date: string) => `resp:${teamId}:${date}:`;
 const KEY_DIGEST = (teamId: number, date: string) => `digest:${teamId}:${date}`;
 const KEY_DIGEST_PREFIX = (teamId: number) => `digest:${teamId}:`;
+const KEY_HISTORY = (teamId: number, digestId: string) => `history:${teamId}:${digestId}`;
+const KEY_HISTORY_PREFIX = (teamId: number) => `history:${teamId}:`;
 const KEY_TZ = (userId: number) => `tz:${userId}`;
 
 function store() {
@@ -180,6 +193,25 @@ export async function getDigest(teamId: number, date: string): Promise<DigestDat
 
 export async function saveDigest(digest: DigestData): Promise<void> {
   await writeJson(KEY_DIGEST(digest.teamId, digest.date), digest);
+}
+
+export async function saveHistoryEntry(entry: HistoryEntryData): Promise<void> {
+  await writeJson(KEY_HISTORY(entry.teamId, entry.digestId), entry);
+}
+
+export async function getHistoryEntry(teamId: number, digestId: string): Promise<HistoryEntryData | null> {
+  return readJson<HistoryEntryData>(KEY_HISTORY(teamId, digestId));
+}
+
+export async function listHistoryEntries(teamId: number): Promise<HistoryEntryData[]> {
+  const keys = await store().keys(KEY_HISTORY_PREFIX(teamId) + "*");
+  const entries: HistoryEntryData[] = [];
+  for (const key of keys) {
+    const e = await readJson<HistoryEntryData>(key);
+    if (e) entries.push(e);
+  }
+  entries.sort((a, b) => b.date.localeCompare(a.date));
+  return entries;
 }
 
 export async function listDigests(teamId: number): Promise<DigestData[]> {
@@ -320,7 +352,7 @@ function parseGMTOffset(offsetStr: string): number {
 export async function cleanupOldData(retentionDays: number): Promise<number> {
   let deleted = 0;
   const allKeys = await store().keys("*");
-  const datePattern = /^(?:run|resp|digest):\d+:(\d{4}-\d{2}-\d{2})/;
+  const datePattern = /^(?:run|resp|digest|history):\d+:(\d{4}-\d{2}-\d{2})/;
   for (const key of allKeys) {
     const match = key.match(datePattern);
     if (match && dateStrOlderThan(retentionDays, match[1])) {

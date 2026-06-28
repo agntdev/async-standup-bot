@@ -54,7 +54,7 @@ async function buildResponseForUser(
     teamId,
     date,
     answers: new Array(template.questions.length).fill(""),
-    timestamp: Date.now(),
+    timestamp: Math.floor(Date.now() / 1000),
     skipped: false,
     offStatus: false,
     blockers: new Array(template.questions.length).fill(false),
@@ -64,6 +64,7 @@ async function buildResponseForUser(
 }
 
 composer.command("skip", async (ctx) => {
+  ctx.session.step = undefined;
   const userId = ctx.from!.id;
   const run = await findUserActiveRun(userId);
   if (!run) {
@@ -74,7 +75,7 @@ composer.command("skip", async (ctx) => {
   }
   const resp = await buildResponseForUser(run.teamId, run.date, userId);
   resp.skipped = true;
-  resp.timestamp = Date.now();
+  resp.timestamp = Math.floor(Date.now() / 1000);
   await saveResponse(resp);
   await ctx.reply("You've been marked as skipped for today's standup.", {
     reply_markup: backRow,
@@ -82,6 +83,7 @@ composer.command("skip", async (ctx) => {
 });
 
 composer.command("off", async (ctx) => {
+  ctx.session.step = undefined;
   const userId = ctx.from!.id;
   const run = await findUserActiveRun(userId);
   if (!run) {
@@ -92,7 +94,7 @@ composer.command("off", async (ctx) => {
   }
   const resp = await buildResponseForUser(run.teamId, run.date, userId);
   resp.offStatus = true;
-  resp.timestamp = Date.now();
+  resp.timestamp = Math.floor(Date.now() / 1000);
   await saveResponse(resp);
   await ctx.reply("You've been marked as unavailable for today's standup.", {
     reply_markup: backRow,
@@ -101,6 +103,7 @@ composer.command("off", async (ctx) => {
 
 composer.callbackQuery("standup:skip", async (ctx) => {
   await ctx.answerCallbackQuery();
+  ctx.session.step = undefined;
   const userId = ctx.from!.id;
   const run = await findUserActiveRun(userId);
   if (!run) {
@@ -111,7 +114,7 @@ composer.callbackQuery("standup:skip", async (ctx) => {
   }
   const resp = await buildResponseForUser(run.teamId, run.date, userId);
   resp.skipped = true;
-  resp.timestamp = Date.now();
+  resp.timestamp = Math.floor(Date.now() / 1000);
   await saveResponse(resp);
   await ctx.editMessageText("You've been marked as skipped for today's standup.", {
     reply_markup: backRow,
@@ -120,6 +123,7 @@ composer.callbackQuery("standup:skip", async (ctx) => {
 
 composer.callbackQuery("standup:off", async (ctx) => {
   await ctx.answerCallbackQuery();
+  ctx.session.step = undefined;
   const userId = ctx.from!.id;
   const run = await findUserActiveRun(userId);
   if (!run) {
@@ -130,7 +134,7 @@ composer.callbackQuery("standup:off", async (ctx) => {
   }
   const resp = await buildResponseForUser(run.teamId, run.date, userId);
   resp.offStatus = true;
-  resp.timestamp = Date.now();
+  resp.timestamp = Math.floor(Date.now() / 1000);
   await saveResponse(resp);
   await ctx.editMessageText("You've been marked as unavailable for today's standup.", {
     reply_markup: backRow,
@@ -200,7 +204,7 @@ composer.on("message:text").filter(
     if (nextIdx < 0) {
       resp.answers = answers;
       resp.blockers = blockers;
-      resp.timestamp = Date.now();
+      resp.timestamp = Math.floor(Date.now() / 1000);
       await saveResponse(resp);
       ctx.session.step = undefined;
       const summary = answers

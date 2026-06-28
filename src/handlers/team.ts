@@ -52,6 +52,7 @@ async function requireOwnerTeam(ctx: Ctx): Promise<{ team: TeamData; ok: true } 
       scheduleDays: [1, 2, 3, 4, 5],
       runTime: "09:00",
       cutoffWindowMinutes: 120,
+      timezonePolicy: "per_member",
     };
     await saveTeam(team);
   }
@@ -62,9 +63,16 @@ async function requireOwnerTeam(ctx: Ctx): Promise<{ team: TeamData; ok: true } 
   return { team, ok: true };
 }
 
+async function verifyOwner(teamId: number, userId: number): Promise<TeamData | null> {
+  const team = await getTeam(teamId);
+  if (!team || team.ownerId !== userId) return null;
+  return team;
+}
+
 async function teamConfigSummary(team: TeamData): Promise<string> {
   const template = await getTemplate(team.id);
   const qs = template.questions.map((q, i) => `${i + 1}. ${q}`).join("\n");
+  const bks = template.blockerKeywords.join(", ");
   const members = await listMembers(team.id);
   const memberList = members.map((m) => `  • ${m.displayName} (${m.telegramId})`).join("\n") || "  None";
   return (
@@ -72,9 +80,23 @@ async function teamConfigSummary(team: TeamData): Promise<string> {
     `Channel: ${team.channelId ? `#${team.channelId}` : "Not set"}\n` +
     `Schedule: ${daysLabel(team.scheduleDays)} at ${team.runTime}\n` +
     `Cutoff: ${team.cutoffWindowMinutes} min\n` +
+    `Timezone: ${team.timezonePolicy.replace("_", " ")}\n` +
+    `Blocker keywords: ${bks}\n` +
     `Questions:\n${qs}\n` +
     `Members:\n${memberList}`
   );
+}
+
+function configMenuKeyboard(): ReturnType<typeof inlineKeyboard> {
+  return inlineKeyboard([
+    [inlineButton("✏️ Name", "team:cfg:name")],
+    [inlineButton("📢 Channel", "team:cfg:channel")],
+    [inlineButton("📅 Schedule", "team:cfg:schedule")],
+    [inlineButton("❓ Questions", "team:cfg:questions")],
+    [inlineButton("🔑 Blockers", "team:cfg:blockers")],
+    [inlineButton("🌍 Timezone", "team:cfg:timezone")],
+    [backBtn],
+  ]);
 }
 
 composer.command("teamconfig", async (ctx) => {
@@ -82,13 +104,7 @@ composer.command("teamconfig", async (ctx) => {
   if (!r.ok) return;
   const summary = await teamConfigSummary(r.team);
   await ctx.reply(summary, {
-    reply_markup: inlineKeyboard([
-      [inlineButton("✏️ Name", "team:cfg:name")],
-      [inlineButton("📢 Channel", "team:cfg:channel")],
-      [inlineButton("📅 Schedule", "team:cfg:schedule")],
-      [inlineButton("❓ Questions", "team:cfg:questions")],
-      [backBtn],
-    ]),
+    reply_markup: configMenuKeyboard(),
   });
 });
 
@@ -98,18 +114,14 @@ composer.callbackQuery("team:config", async (ctx) => {
   if (!r.ok) return;
   const summary = await teamConfigSummary(r.team);
   await ctx.editMessageText(summary, {
-    reply_markup: inlineKeyboard([
-      [inlineButton("✏️ Name", "team:cfg:name")],
-      [inlineButton("📢 Channel", "team:cfg:channel")],
-      [inlineButton("📅 Schedule", "team:cfg:schedule")],
-      [inlineButton("❓ Questions", "team:cfg:questions")],
-      [backBtn],
-    ]),
+    reply_markup: configMenuKeyboard(),
   });
 });
 
 composer.callbackQuery("team:cfg:name", async (ctx) => {
   await ctx.answerCallbackQuery();
+  const team = await verifyOwner(ctx.chat!.id, ctx.from!.id);
+  if (!team) return;
   ctx.session.step = "awaiting_team_name";
   ctx.session.teamId = ctx.chat!.id;
   await ctx.editMessageText("Send the new team name:", {
@@ -119,25 +131,21 @@ composer.callbackQuery("team:cfg:name", async (ctx) => {
 
 composer.on("message:text").filter((ctx) => ctx.session.step === "awaiting_team_name", async (ctx) => {
   const name = ctx.message.text.trim();
-  const team = await getTeam(ctx.session.teamId!);
-  if (!team) return;
+  const team = await verifyOwner(ctx.session.teamId!, ctx.from!.id);
+  if (!team) { ctx.session.step = undefined; return; }
   team.name = name;
   await saveTeam(team);
   ctx.session.step = undefined;
   const summary = await teamConfigSummary(team);
   await ctx.reply(`Team name set to "${name}".\n\n${summary}`, {
-    reply_markup: inlineKeyboard([
-      [inlineButton("✏️ Name", "team:cfg:name")],
-      [inlineButton("📢 Channel", "team:cfg:channel")],
-      [inlineButton("📅 Schedule", "team:cfg:schedule")],
-      [inlineButton("❓ Questions", "team:cfg:questions")],
-      [backBtn],
-    ]),
+    reply_markup: configMenuKeyboard(),
   });
 });
 
 composer.callbackQuery("team:cfg:channel", async (ctx) => {
   await ctx.answerCallbackQuery();
+  const team = await verifyOwner(ctx.chat!.id, ctx.from!.id);
+  if (!team) return;
   ctx.session.step = "awaiting_team_channel";
   ctx.session.teamId = ctx.chat!.id;
   await ctx.editMessageText(
@@ -153,20 +161,14 @@ composer.on("message:text").filter((ctx) => ctx.session.step === "awaiting_team_
     await ctx.reply("Please send a valid numeric channel ID (e.g. -1001234567890).");
     return;
   }
-  const team = await getTeam(ctx.session.teamId!);
-  if (!team) return;
+  const team = await verifyOwner(ctx.session.teamId!, ctx.from!.id);
+  if (!team) { ctx.session.step = undefined; return; }
   team.channelId = channelId;
   await saveTeam(team);
   ctx.session.step = undefined;
   const summary = await teamConfigSummary(team);
   await ctx.reply(`Channel set to ${channelId}.\n\n${summary}`, {
-    reply_markup: inlineKeyboard([
-      [inlineButton("✏️ Name", "team:cfg:name")],
-      [inlineButton("📢 Channel", "team:cfg:channel")],
-      [inlineButton("📅 Schedule", "team:cfg:schedule")],
-      [inlineButton("❓ Questions", "team:cfg:questions")],
-      [backBtn],
-    ]),
+    reply_markup: configMenuKeyboard(),
   });
 });
 
@@ -202,7 +204,7 @@ composer.callbackQuery("team:cfg:schedule", async (ctx) => {
 composer.callbackQuery(/^team:sch:toggle:(\d)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
   const day = Number(ctx.match[1]);
-  const team = await getTeam(ctx.chat!.id);
+  const team = await verifyOwner(ctx.chat!.id, ctx.from!.id);
   if (!team) return;
   const idx = team.scheduleDays.indexOf(day);
   if (idx >= 0) {
@@ -239,6 +241,8 @@ composer.callbackQuery(/^team:sch:toggle:(\d)$/, async (ctx) => {
 
 composer.callbackQuery("team:sch:time", async (ctx) => {
   await ctx.answerCallbackQuery();
+  const team = await verifyOwner(ctx.chat!.id, ctx.from!.id);
+  if (!team) return;
   ctx.session.step = "awaiting_team_time";
   ctx.session.teamId = ctx.chat!.id;
   await ctx.editMessageText("Send the daily standup time in HH:MM format (24-hour, e.g. 09:00):", {
@@ -252,8 +256,8 @@ composer.on("message:text").filter((ctx) => ctx.session.step === "awaiting_team_
     await ctx.reply("Please send a valid time in HH:MM format (e.g. 09:00).");
     return;
   }
-  const team = await getTeam(ctx.session.teamId!);
-  if (!team) return;
+  const team = await verifyOwner(ctx.session.teamId!, ctx.from!.id);
+  if (!team) { ctx.session.step = undefined; return; }
   team.runTime = raw;
   await saveTeam(team);
   ctx.session.step = undefined;
@@ -264,6 +268,8 @@ composer.on("message:text").filter((ctx) => ctx.session.step === "awaiting_team_
 
 composer.callbackQuery("team:sch:cutoff", async (ctx) => {
   await ctx.answerCallbackQuery();
+  const team = await verifyOwner(ctx.chat!.id, ctx.from!.id);
+  if (!team) return;
   ctx.session.step = "awaiting_cutoff";
   ctx.session.teamId = ctx.chat!.id;
   await ctx.editMessageText("Send the cutoff window in minutes (default: 120):", {
@@ -278,8 +284,8 @@ composer.on("message:text").filter((ctx) => ctx.session.step === "awaiting_cutof
     await ctx.reply("Please send a number of minutes between 1 and 1440.");
     return;
   }
-  const team = await getTeam(ctx.session.teamId!);
-  if (!team) return;
+  const team = await verifyOwner(ctx.session.teamId!, ctx.from!.id);
+  if (!team) { ctx.session.step = undefined; return; }
   team.cutoffWindowMinutes = mins;
   await saveTeam(team);
   ctx.session.step = undefined;
@@ -290,6 +296,8 @@ composer.on("message:text").filter((ctx) => ctx.session.step === "awaiting_cutof
 
 composer.callbackQuery("team:cfg:questions", async (ctx) => {
   await ctx.answerCallbackQuery();
+  const team = await verifyOwner(ctx.chat!.id, ctx.from!.id);
+  if (!team) return;
   const template = await getTemplate(ctx.chat!.id);
   const qs = template.questions.map((q, i) => `${i + 1}. ${q}`).join("\n");
   ctx.session.teamId = ctx.chat!.id;
@@ -307,6 +315,8 @@ composer.on("message:text").filter((ctx) => ctx.session.step === "awaiting_quest
     await ctx.reply("Please send at least one question.");
     return;
   }
+  const team = await verifyOwner(ctx.session.teamId!, ctx.from!.id);
+  if (!team) { ctx.session.step = undefined; return; }
   const template = await getTemplate(ctx.session.teamId!);
   template.questions = lines;
   await saveTemplate(template);
@@ -315,6 +325,48 @@ composer.on("message:text").filter((ctx) => ctx.session.step === "awaiting_quest
   await ctx.reply(`Questions updated:\n${qs}`, {
     reply_markup: inlineKeyboard([[inlineButton("⬅️ Back to config", "team:config")]]),
   });
+});
+
+composer.callbackQuery("team:cfg:blockers", async (ctx) => {
+  await ctx.answerCallbackQuery();
+  const team = await verifyOwner(ctx.chat!.id, ctx.from!.id);
+  if (!team) return;
+  const template = await getTemplate(ctx.chat!.id);
+  const bks = template.blockerKeywords.join(", ");
+  ctx.session.teamId = ctx.chat!.id;
+  await ctx.editMessageText(
+    `Current blocker keywords: ${bks || "(none)"}\n\nSend new keywords, separated by commas, to replace the current set:`,
+    { reply_markup: backToConfigRow() },
+  );
+  ctx.session.step = "awaiting_blocker_keywords";
+});
+
+composer.on("message:text").filter((ctx) => ctx.session.step === "awaiting_blocker_keywords", async (ctx) => {
+  const raw = ctx.message.text.trim();
+  const keywords = raw.split(",").map((k) => k.trim().toLowerCase()).filter(Boolean);
+  if (keywords.length === 0) {
+    await ctx.reply("Please send at least one keyword, separated by commas.");
+    return;
+  }
+  const team = await verifyOwner(ctx.session.teamId!, ctx.from!.id);
+  if (!team) { ctx.session.step = undefined; return; }
+  const template = await getTemplate(ctx.session.teamId!);
+  template.blockerKeywords = keywords;
+  await saveTemplate(template);
+  ctx.session.step = undefined;
+  await ctx.reply(`Blocker keywords updated: ${keywords.join(", ")}`, {
+    reply_markup: inlineKeyboard([[inlineButton("⬅️ Back to config", "team:config")]]),
+  });
+});
+
+composer.callbackQuery("team:cfg:timezone", async (ctx) => {
+  await ctx.answerCallbackQuery();
+  const team = await verifyOwner(ctx.chat!.id, ctx.from!.id);
+  if (!team) return;
+  team.timezonePolicy = team.timezonePolicy === "per_member" ? "team_wide" : "per_member";
+  await saveTeam(team);
+  const summary = await teamConfigSummary(team);
+  await ctx.editMessageText(summary, { reply_markup: configMenuKeyboard() });
 });
 
 composer.command("addmember", async (ctx) => {
@@ -428,13 +480,7 @@ composer.callbackQuery(/^team:rm:(\d+)$/, async (ctx) => {
   await deleteMember(team.id, userId);
   const summary = await teamConfigSummary(team);
   await ctx.editMessageText(`Member ${member.displayName} removed.\n\n${summary}`, {
-    reply_markup: inlineKeyboard([
-      [inlineButton("✏️ Name", "team:cfg:name")],
-      [inlineButton("📢 Channel", "team:cfg:channel")],
-      [inlineButton("📅 Schedule", "team:cfg:schedule")],
-      [inlineButton("❓ Questions", "team:cfg:questions")],
-      [backBtn],
-    ]),
+    reply_markup: configMenuKeyboard(),
   });
 });
 
