@@ -48,8 +48,7 @@ async function sendPromptToMember(
   }
 }
 
-async function startStandupRun(bot: Bot<Ctx>, team: TeamData): Promise<StandupRunData | null> {
-  const date = todayDateStr();
+async function startStandupRun(bot: Bot<Ctx>, team: TeamData, date: string): Promise<StandupRunData | null> {
   const existing = await getRun(team.id, date);
   if (existing) return existing;
 
@@ -91,12 +90,6 @@ async function processActiveRuns(bot: Bot<Ctx>): Promise<void> {
     const team = await getTeam(teamId);
     if (!team || team.scheduleDays.length === 0) continue;
 
-    const date = todayDateStr();
-    const [h, m] = team.runTime.split(":").map(Number);
-    const runTotal = h * 60 + m;
-
-    let run = await getRun(team.id, date);
-
     const members = await listMembers(team.id);
     const activeMembers = members.filter((m) => m.status === "active");
 
@@ -105,6 +98,20 @@ async function processActiveRuns(bot: Bot<Ctx>): Promise<void> {
     const teamWideTz = team.timezonePolicy === "team_wide"
       ? (await getUserTimezone(team.ownerId)) ?? null
       : null;
+
+    let refTz: string | null = teamWideTz;
+    if (!refTz) {
+      for (const member of activeMembers) {
+        const tz = member.timezone ?? (await getUserTimezone(member.telegramId));
+        if (tz) { refTz = tz; break; }
+      }
+    }
+
+    const date = todayDateStr(refTz);
+    const [h, m] = team.runTime.split(":").map(Number);
+    const runTotal = h * 60 + m;
+
+    let run = await getRun(team.id, date);
 
     for (const member of activeMembers) {
       const tz = teamWideTz ?? member.timezone ?? (await getUserTimezone(member.telegramId));
@@ -118,7 +125,7 @@ async function processActiveRuns(bot: Bot<Ctx>): Promise<void> {
       anyMemberDue = true;
 
       if (!run) {
-        run = await startStandupRun(bot, team);
+        run = await startStandupRun(bot, team, date);
         if (!run) continue;
       }
 
@@ -128,7 +135,7 @@ async function processActiveRuns(bot: Bot<Ctx>): Promise<void> {
         const template = await getTemplate(team.id);
         const sent = await sendPromptToMember(bot, team, member, template, tz);
         run.promptedMembers.push(member.telegramId);
-        if (sent) await saveRun(run);
+        await saveRun(run);
       }
     }
 
