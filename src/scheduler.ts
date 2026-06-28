@@ -41,6 +41,11 @@ async function sendPromptToMember(
     await bot.api.sendMessage(
       member.telegramId,
       `📋 Daily standup for ${team.name}${tzLabel}\n\n${qs}\n\nReply to each question in order. Use /skip or /off if you can't participate today.`,
+      {
+        reply_markup: {
+          inline_keyboard: [[{ text: "🚨 Mark as Blocker", callback_data: "mark_blocker" }]],
+        },
+      },
     );
     return true;
   } catch {

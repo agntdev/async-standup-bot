@@ -200,3 +200,75 @@ describe("blocker detection in standup fill", () => {
     expect(flatButtons).not.toContain("✅ Q3 is a blocker");
   });
 });
+
+describe("mark_blocker callback", () => {
+  it("shows blocker toggle UI when active run exists", async () => {
+    const userId = 200;
+    await setupActiveRun(userId);
+
+    const spec = parseBotSpec({
+      name: "mark_blocker with answered standup",
+      steps: [
+        {
+          send: { callback: "standup:fill", chatId: userId, userId },
+          expect: [{ method: "editMessageText" }],
+        },
+        {
+          send: { text: "Built login page", chatId: userId, userId },
+          expect: [{ method: "sendMessage" }],
+        },
+        {
+          send: { text: "Working on API", chatId: userId, userId },
+          expect: [{ method: "sendMessage" }],
+        },
+        {
+          send: { text: "Database migration is blocked by ops", chatId: userId, userId },
+          expect: [{ method: "sendMessage" }],
+        },
+        {
+          send: { callback: "mark_blocker", chatId: userId, userId },
+          expect: [{ method: "editMessageText" }],
+        },
+      ],
+    });
+
+    const suite = await runSpecs(() => buildBot("test-token"), [spec]);
+    expect(suite.failed).toBe(0);
+
+    const markBlockerStep = suite.results[0].steps[4];
+    expect(markBlockerStep.ok).toBe(true);
+    const call = markBlockerStep.captured.find(
+      (c) => c.method === "editMessageText",
+    );
+    expect(call).toBeDefined();
+    expect(call!.payload.text).toContain("Your standup");
+    expect(call!.payload.text).toContain("🚨");
+    const replyMarkup = call!.payload.reply_markup as { inline_keyboard: Array<Array<{ text: string }>> } | undefined;
+    expect(replyMarkup).toBeDefined();
+    const flatButtons = replyMarkup!.inline_keyboard.flat().map((b) => b.text);
+    expect(flatButtons.some((b) => b.includes("Q3") && b.includes("blocker"))).toBe(true);
+  });
+
+  it("shows prompt to fill standup first when no answers yet", async () => {
+    const userId = 201;
+    await setupActiveRun(userId);
+
+    const spec = parseBotSpec({
+      name: "mark_blocker without answers",
+      steps: [
+        {
+          send: { callback: "mark_blocker", chatId: userId, userId },
+          expect: [
+            {
+              method: "editMessageText",
+              payload: { text: "Fill your standup first, then tap a question below to mark it as a blocker." },
+            },
+          ],
+        },
+      ],
+    });
+
+    const suite = await runSpecs(() => buildBot("test-token"), [spec]);
+    expect(suite.failed).toBe(0);
+  });
+});
