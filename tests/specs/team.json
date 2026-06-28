@@ -7,7 +7,7 @@
         "expect": [
           {
             "method": "sendMessage",
-            "payload": { "text": "Team: Test's Team\nChannel: Not set\nSchedule: Mon, Tue, Wed, Thu, Fri at 09:00\nCutoff: 120 min\nQuestions:\n1. What did you accomplish yesterday?\n2. What are you working on today?\n3. Any blockers or challenges?\nMembers:\n  None" }
+            "payload": { "text": "Team: Test's Team\nChannel: Not set\nSchedule: Mon, Tue, Wed, Thu, Fri at 09:00\nCutoff: 120 min\nTimezone: per member\nBlocker keywords: blocked, blocker, stuck, waiting, can't, cannot\nQuestions:\n1. What did you accomplish yesterday?\n2. What are you working on today?\n3. Any blockers or challenges?\nMembers:\n  None" }
           }
         ]
       }
@@ -67,7 +67,7 @@
         "expect": [
           {
             "method": "editMessageText",
-            "payload": { "text": "Member Test's member removed.\n\nTeam: Test's Team\nChannel: Not set\nSchedule: Mon, Tue, Wed, Thu, Fri at 09:00\nCutoff: 120 min\nQuestions:\n1. What did you accomplish yesterday?\n2. What are you working on today?\n3. Any blockers or challenges?\nMembers:\n  None" }
+            "payload": { "text": "Member Test's member removed.\n\nTeam: Test's Team\nChannel: Not set\nSchedule: Mon, Tue, Wed, Thu, Fri at 09:00\nCutoff: 120 min\nTimezone: per member\nBlocker keywords: blocked, blocker, stuck, waiting, can't, cannot\nQuestions:\n1. What did you accomplish yesterday?\n2. What are you working on today?\n3. Any blockers or challenges?\nMembers:\n  None" }
           }
         ]
       }

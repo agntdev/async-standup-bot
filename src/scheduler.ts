@@ -6,6 +6,7 @@ import {
   getTemplate,
   getRun,
   saveRun,
+  listRuns,
   listResponses,
   getResponse,
   saveDigest,
@@ -246,7 +247,8 @@ async function finalizeDigest(bot: Bot<Ctx>, team: TeamData, run: StandupRunData
       run.digestPostId = msg.message_id;
       await saveRun(run);
     } catch {
-      // channel post may fail
+      run.digestPostId = null;
+      await saveRun(run);
     }
   }
 
@@ -267,10 +269,44 @@ async function runCleanup(): Promise<void> {
   }
 }
 
+async function retryPendingDigests(bot: Bot<Ctx>): Promise<void> {
+  const s = getStore();
+  const teamKeys = await s.keys("team:*");
+
+  for (const key of teamKeys) {
+    const teamIdStr = key.slice("team:".length);
+    const teamId = Number(teamIdStr);
+    if (isNaN(teamId)) continue;
+
+    const team = await getTeam(teamId);
+    if (!team || !team.channelId) continue;
+
+    const runs = await listRuns(teamId);
+    for (const run of runs) {
+      if (run.digestPostId !== null) continue;
+      if (run.status !== "completed" && run.status !== "cutoff") continue;
+
+      const digest = await getDigest(teamId, run.date);
+      if (!digest || digest.postedTime) continue;
+
+      try {
+        const msg = await bot.api.sendMessage(team.channelId, digest.content);
+        digest.postedTime = Math.floor(Date.now() / 1000);
+        run.digestPostId = msg.message_id;
+        await saveRun(run);
+        await saveDigest(digest);
+      } catch {
+        // Retry on next tick
+      }
+    }
+  }
+}
+
 async function tick(bot: Bot<Ctx>): Promise<void> {
   try {
     await runCleanup();
     await processActiveRuns(bot);
+    await retryPendingDigests(bot);
   } catch {
     // scheduler errors should never kill the interval
   }
