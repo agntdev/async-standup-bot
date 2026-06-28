@@ -1,0 +1,30 @@
+[
+  {
+    "name": "/skip without active run",
+    "steps": [
+      {
+        "send": { "text": "/skip" },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "No active standup to skip. You're all caught up!" }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "/off without active run",
+    "steps": [
+      {
+        "send": { "text": "/off" },
+        "expect": [
+          {
+            "method": "sendMessage",
+            "payload": { "text": "No active standup to mark off. You're all caught up!" }
+          }
+        ]
+      }
+    ]
+  }
+]
